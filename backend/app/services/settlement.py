@@ -27,6 +27,7 @@ async def fetch_trip_data(trip_id: str) -> dict:
         - item_assignments: list of assignment records
         - direct_payments: list of direct payment records
         - receipt_payments: list of receipt payment records (multi-payer support)
+        - tax_lines: list of tax line records
     """
     settings = get_settings()
     headers = await get_supabase_headers()
@@ -53,6 +54,7 @@ async def fetch_trip_data(trip_id: str) -> dict:
         line_items = []
         item_assignments = []
         receipt_payments = []
+        tax_lines = []
 
         if receipt_ids:
             # Fetch line items for these receipts
@@ -88,6 +90,18 @@ async def fetch_trip_data(trip_id: str) -> dict:
             )
             receipt_payments = receipt_payments_resp.json() if receipt_payments_resp.status_code == 200 else []
 
+            # Fetch tax lines for these receipts
+            tax_lines_resp = await client.get(
+                f"{base_url}/rest/v1/tax_lines",
+                headers=headers,
+                params={
+                    "receipt_id": f"in.({receipt_filter})",
+                    "deleted_at": "is.null",
+                    "select": "*",
+                },
+            )
+            tax_lines = tax_lines_resp.json() if tax_lines_resp.status_code == 200 else []
+
         # Fetch direct payments for this trip, skipping ones the user deleted
         payments_resp = await client.get(
             f"{base_url}/rest/v1/direct_payments",
@@ -107,7 +121,59 @@ async def fetch_trip_data(trip_id: str) -> dict:
             "item_assignments": item_assignments,
             "direct_payments": direct_payments,
             "receipt_payments": receipt_payments,
+            "tax_lines": tax_lines,
         }
+
+
+def calculate_cost_multipliers(
+    receipts: list[dict],
+    line_items: list[dict],
+    tax_lines: list[dict],
+) -> dict[str, Decimal]:
+    """
+    Get the factor that adds each receipt's tax and tip to its item prices.
+
+    Tax and tip are shared in proportion to the items. A receipt with $100 of
+    items and $20 of tax and tip has a factor of 1.2, so a $50 item costs $60.
+    This is the same split the receipt page shows (calculations.ts).
+
+    The factor never takes the items above the receipt total. Some receipts
+    list a tax that is already part of the item prices, as is common for IVA in
+    Mexico, and adding it again would charge people more than was paid.
+
+    Args:
+        receipts: Receipt records
+        line_items: Line item records for those receipts
+        tax_lines: Tax line records for those receipts
+
+    Returns:
+        Dict mapping receipt_id to its factor, which is 1 for a receipt with
+        no item amounts to share the tax and tip over
+    """
+    def sum_amounts(rows: list[dict], receipt_id: str) -> Decimal:
+        return sum(
+            (Decimal(str(row.get("amount", 0))) for row in rows if row["receipt_id"] == receipt_id),
+            Decimal("0"),
+        )
+
+    multipliers: dict[str, Decimal] = {}
+    for receipt in receipts:
+        receipt_id = receipt["id"]
+        items_total = sum_amounts(line_items, receipt_id)
+        if items_total <= 0:
+            multipliers[receipt_id] = Decimal("1")
+            continue
+
+        tip = Decimal(str(receipt.get("tip_amount") or 0))
+        cost = items_total + sum_amounts(tax_lines, receipt_id) + tip
+
+        receipt_total = Decimal(str(receipt.get("total") or 0))
+        if receipt_total > 0:
+            cost = min(cost, receipt_total)
+
+        multipliers[receipt_id] = cost / items_total
+
+    return multipliers
 
 
 async def calculate_balances(trip_id: str) -> dict[str, float]:
@@ -131,6 +197,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
     item_assignments = data["item_assignments"]
     direct_payments = data["direct_payments"]
     receipt_payments = data["receipt_payments"]
+    tax_lines = data["tax_lines"]
 
     # Initialize balances for all participants
     balances: dict[str, Decimal] = {p["id"]: Decimal("0") for p in participants}
@@ -165,6 +232,9 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
                 total = Decimal(str(receipt.get("total", 0)))
                 balances[payer_id] += total
 
+    # Item prices below include their part of the receipt's tax and tip
+    cost_multipliers = calculate_cost_multipliers(receipts, line_items, tax_lines)
+
     # Process item assignments: assignees owe their share
     for assignment in item_assignments:
         participant_id = assignment.get("participant_id")
@@ -188,6 +258,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
 
         if total_shares > 0:
             item_amount = Decimal(str(line_item.get("amount", 0)))
+            item_amount *= cost_multipliers[line_item["receipt_id"]]
             participant_share = (item_amount * shares) / total_shares
             balances[participant_id] -= participant_share
 
@@ -199,6 +270,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
         participant_count = Decimal(str(len(participants)))
         for item in unassigned_items:
             item_amount = Decimal(str(item.get("amount", 0)))
+            item_amount *= cost_multipliers[item["receipt_id"]]
             per_person = item_amount / participant_count
             for p in participants:
                 balances[p["id"]] -= per_person

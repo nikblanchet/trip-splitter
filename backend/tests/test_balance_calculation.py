@@ -23,6 +23,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -53,6 +54,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -79,6 +81,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -117,6 +120,7 @@ class TestCalculateBalances:
                 {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -157,6 +161,7 @@ class TestCalculateBalances:
                 {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 2},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -200,6 +205,7 @@ class TestCalculateBalances:
                 {"id": "a3", "line_item_id": "li2", "participant_id": "p2", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -239,6 +245,7 @@ class TestCalculateBalances:
             ],
             "item_assignments": [],  # No assignments - split equally
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -282,6 +289,7 @@ class TestCalculateBalances:
                 # Dessert (li2) is unassigned - split equally
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -311,6 +319,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [
                 {
                     "id": "dp1",
@@ -348,6 +357,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [
                 {
                     "id": "dp1",
@@ -435,6 +445,7 @@ class TestCalculateBalances:
                 {"id": "a2", "line_item_id": "li1", "participant_id": "nonexistent", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -474,6 +485,7 @@ class TestCalculateBalances:
             ],
             "item_assignments": [],  # Unassigned - split equally
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -517,6 +529,7 @@ class TestCalculateBalances:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -552,6 +565,7 @@ class TestCalculateBalances:
                 {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -589,6 +603,7 @@ class TestCalculateBalances:
                 {"id": "a2", "line_item_id": "nonexistent", "participant_id": "p1", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -630,6 +645,7 @@ class TestCalculateBalances:
             ],
             "item_assignments": [],  # Split equally
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -669,6 +685,7 @@ class TestCalculateBalances:
                 {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
             ],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -707,6 +724,7 @@ class TestCalculateBalancesFromDatabaseRows:
             "line_items": [],
             "item_assignments": [],
             "receipt_payments": [],
+            "tax_lines": [],
             "direct_payments": [],
         }
 
@@ -786,3 +804,111 @@ class TestCalculateBalancesFromDatabaseRows:
 
         # Only the $50 payment that was not deleted counts
         assert balances == {"p1": -50.0, "p2": 50.0}
+
+    @staticmethod
+    def add_participants(tables, *participant_ids):
+        """Add participants that have not been deleted."""
+        tables["participants"] += [{"id": pid, "deleted_at": None} for pid in participant_ids]
+
+    @staticmethod
+    def add_receipt(tables, receipt_id, items, *, total, tip=None, taxes=()):
+        """Add a receipt paid in full by p1.
+
+        Each item is (amount, participant_ids). The participants share the item
+        equally; an empty list leaves it unassigned.
+        """
+        tables["receipts"].append(
+            {
+                "id": receipt_id,
+                "payer_participant_id": None,
+                "total": total,
+                "tip_amount": tip,
+                "deleted_at": None,
+            }
+        )
+        tables["receipt_payments"].append(
+            {"receipt_id": receipt_id, "participant_id": "p1", "amount": total, "deleted_at": None}
+        )
+        tables["tax_lines"] += [
+            {"receipt_id": receipt_id, "amount": amount, "deleted_at": None} for amount in taxes
+        ]
+        for number, (amount, participant_ids) in enumerate(items):
+            item_id = f"{receipt_id}-item{number}"
+            tables["line_items"].append(
+                {"id": item_id, "receipt_id": receipt_id, "amount": amount, "deleted_at": None}
+            )
+            tables["item_assignments"] += [
+                {"line_item_id": item_id, "participant_id": pid, "shares": 1, "deleted_at": None}
+                for pid in participant_ids
+            ]
+
+    @pytest.mark.asyncio
+    async def test_tax_and_tip_shared_in_proportion_to_items(self, supabase_tables):
+        """Regression: the payer was credited for tax and tip, but nobody was charged."""
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables,
+            "r1",
+            [(20.00, ["p1"]), (10.00, ["p2"])],
+            taxes=[3.00],
+            tip=6.00,
+            total=39.00,
+        )
+
+        balances = await calculate_balances("trip1")
+
+        # p1 paid $39, owes 2/3 of everything: $20 + $2 tax + $4 tip = $26 -> +$13
+        # p2 paid $0, owes 1/3 of everything: $10 + $1 tax + $2 tip = $13 -> -$13
+        assert balances == {"p1": 13.0, "p2": -13.0}
+
+    @pytest.mark.asyncio
+    async def test_tip_on_unassigned_items_split_among_everyone(self, supabase_tables):
+        """Tip on an unassigned item should be split equally, like the item itself."""
+        self.add_participants(supabase_tables, "p1", "p2", "p3")
+        self.add_receipt(supabase_tables, "r1", [(90.00, [])], tip=9.00, total=99.00)
+
+        balances = await calculate_balances("trip1")
+
+        # $99 split three ways is $33 each; p1 paid all of it
+        assert balances == {"p1": 66.0, "p2": -33.0, "p3": -33.0}
+
+    @pytest.mark.asyncio
+    async def test_tax_stays_on_its_own_receipt(self, supabase_tables):
+        """Tax on one receipt should not be charged to people on another."""
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(supabase_tables, "r1", [(50.00, ["p1"])], taxes=[10.00], total=60.00)
+        # The total is $5 above the items so that the cap at the receipt total
+        # cannot hide tax leaking in from r1
+        self.add_receipt(supabase_tables, "r2", [(50.00, ["p2"])], total=55.00)
+
+        balances = await calculate_balances("trip1")
+
+        # p1 paid $115 and owes $60 for r1; p2 owes only the $50 item on r2
+        assert balances == {"p1": 55.0, "p2": -50.0}
+
+    @pytest.mark.asyncio
+    async def test_tax_included_in_prices_not_charged_twice(self, supabase_tables):
+        """Tax that is already part of the item prices should not be added again."""
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables, "r1", [(116.00, ["p1", "p2"])], taxes=[16.00], total=116.00
+        )
+
+        balances = await calculate_balances("trip1")
+
+        # The receipt total is $116, so each person owes $58, not half of $132
+        assert balances == {"p1": 58.0, "p2": -58.0}
+
+    @pytest.mark.asyncio
+    async def test_deleted_tax_line_not_charged(self, supabase_tables):
+        """A deleted tax line should not be charged to anyone."""
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables, "r1", [(100.00, ["p1", "p2"])], taxes=[10.00], total=110.00
+        )
+        supabase_tables["tax_lines"][0]["deleted_at"] = "2026-01-28T12:00:00+00:00"
+
+        balances = await calculate_balances("trip1")
+
+        # Each person owes $50 for the item and none of the deleted $10
+        assert balances == {"p1": 60.0, "p2": -50.0}

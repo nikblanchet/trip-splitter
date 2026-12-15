@@ -87,4 +87,5 @@ def complex_trip_data(
         "item_assignments": sample_assignments,
         "direct_payments": [sample_direct_payment],
         "receipt_payments": [sample_receipt_payment],
+        "tax_lines": [],
     }
