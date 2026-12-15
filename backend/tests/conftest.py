@@ -13,13 +13,24 @@ def sample_participants():
 
 @pytest.fixture
 def sample_receipt():
-    """Single receipt paid by Alice for $100."""
+    """Single $100 receipt; who paid is recorded in sample_receipt_payment."""
     return {
         "id": "r1",
         "trip_id": "trip1",
-        "paid_by_participant_id": "p1",  # Alice paid
-        "total_amount": 100.00,
-        "currency": "USD",
+        "payer_participant_id": None,  # Deprecated column, null on new receipts
+        "total": 100.00,
+        "receipt_currency": "USD",
+    }
+
+
+@pytest.fixture
+def sample_receipt_payment():
+    """Alice pays the whole $100 receipt."""
+    return {
+        "id": "rp1",
+        "receipt_id": "r1",
+        "participant_id": "p1",  # Alice paid
+        "amount": 100.00,
     }
 
 
@@ -38,11 +49,11 @@ def sample_assignments():
     """Assignments for items 1 and 2 (item 3 is unassigned)."""
     return [
         # Item 1: Alice and Bob split equally
-        {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
-        {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "share": 1},
+        {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
+        {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
         # Item 2: Bob gets 2/3, Carol gets 1/3
-        {"id": "a3", "line_item_id": "li2", "participant_id": "p2", "share": 2},
-        {"id": "a4", "line_item_id": "li2", "participant_id": "p3", "share": 1},
+        {"id": "a3", "line_item_id": "li2", "participant_id": "p2", "shares": 2},
+        {"id": "a4", "line_item_id": "li2", "participant_id": "p3", "shares": 1},
         # Item 3 (li3) is unassigned - will split equally among all
     ]
 
@@ -60,12 +71,22 @@ def sample_direct_payment():
 
 
 @pytest.fixture
-def complex_trip_data(sample_participants, sample_receipt, sample_line_items, sample_assignments, sample_direct_payment):
+def complex_trip_data(
+    sample_participants,
+    sample_receipt,
+    sample_receipt_payment,
+    sample_line_items,
+    sample_assignments,
+    sample_direct_payment,
+):
     """Complete trip data matching fetch_trip_data() return format."""
     return {
+        "base_currency": "USD",
         "participants": sample_participants,
         "receipts": [sample_receipt],
         "line_items": sample_line_items,
         "item_assignments": sample_assignments,
         "direct_payments": [sample_direct_payment],
+        "receipt_payments": [sample_receipt_payment],
+        "tax_lines": [],
     }

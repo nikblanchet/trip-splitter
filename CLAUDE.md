@@ -44,7 +44,7 @@ Frontend (React/Vite)          Backend (FastAPI)           Database (Supabase)
 ## Key Files
 
 - `backend/app/main.py` - FastAPI app with CORS config and 3 routers
-- `backend/app/services/ocr.py` - Claude Vision API integration (uses claude-sonnet-4-20250514)
+- `backend/app/services/ocr.py` - Claude Vision API integration (uses claude-sonnet-5-5)
 - `backend/app/services/settlement.py` - Balance and settlement calculation algorithms
 - `frontend/src/lib/supabase.ts` - Supabase client initialization
 - `frontend/src/lib/api.ts` - Backend API wrapper functions

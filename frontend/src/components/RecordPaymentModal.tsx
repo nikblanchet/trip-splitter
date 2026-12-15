@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
+import { exchangeRateToSave } from '../lib/exchangeRate'
 import { supabase } from '../lib/supabase'
+import ExchangeRateInput from './ExchangeRateInput'
 import Spinner from './Spinner'
 
 interface Participant {
@@ -28,6 +30,7 @@ export default function RecordPaymentModal({
   const [toParticipantId, setToParticipantId] = useState('')
   const [amount, setAmount] = useState('')
   const [currency, setCurrency] = useState(baseCurrency)
+  const [exchangeRate, setExchangeRate] = useState('')
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0])
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -44,6 +47,7 @@ export default function RecordPaymentModal({
       setToParticipantId('')
       setAmount('')
       setCurrency(baseCurrency)
+      setExchangeRate('')
       setPaymentDate(new Date().toISOString().split('T')[0])
       setNotes('')
       setError(null)
@@ -86,6 +90,7 @@ export default function RecordPaymentModal({
           to_participant_id: toParticipantId,
           amount: parsedAmount,
           currency,
+          exchange_rate: exchangeRateToSave(exchangeRate, currency, baseCurrency),
           payment_date: paymentDate,
           notes: notes || null,
         })
@@ -202,7 +207,10 @@ export default function RecordPaymentModal({
                 </label>
                 <select
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
+                  onChange={(e) => {
+                    setCurrency(e.target.value)
+                    setExchangeRate('') // Any rate typed so far was for the old currency
+                  }}
                   className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base min-h-[44px]"
                 >
                   <option value="USD">USD ($)</option>
@@ -213,6 +221,14 @@ export default function RecordPaymentModal({
                 </select>
               </div>
             </div>
+
+            <ExchangeRateInput
+              baseCurrency={baseCurrency}
+              currency={currency}
+              date={paymentDate}
+              value={exchangeRate}
+              onChange={setExchangeRate}
+            />
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">

@@ -16,7 +16,7 @@ async def get_exchange_rate(
     """
     Get an exchange rate for a specific date.
 
-    Checks cache first, then fetches from frankfurter.app API if not cached.
+    Checks cache first, then fetches from the Frankfurter API if not cached.
     """
     try:
         rate, source, cached = await fetch_rate(from_currency, to_currency, rate_date)

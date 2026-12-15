@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { calculatePerPersonBreakdown } from '../lib/calculations'
+import { exchangeRateToSave } from '../lib/exchangeRate'
+import ExchangeRateInput from '../components/ExchangeRateInput'
 import LineItemCard from '../components/LineItemCard'
 import MultiPayerPicker, { type PayerPayment } from '../components/MultiPayerPicker'
 import Spinner from '../components/Spinner'
@@ -53,6 +55,8 @@ interface Receipt {
   vendor_name: string | null
   receipt_date: string | null
   currency: string
+  exchange_rate: number | null // Entered by a person; null means automatic
+  rate_date: string // Date used for the automatic rate
   subtotal_cents: number | null
   total_cents: number | null
   tip_cents: number | null
@@ -76,6 +80,9 @@ export default function ReceiptDetail() {
   const [editingPayers, setEditingPayers] = useState(false)
   const [editPayments, setEditPayments] = useState<PayerPayment[]>([])
   const [payerError, setPayerError] = useState<string | null>(null)
+  const [baseCurrency, setBaseCurrency] = useState<string | null>(null)
+  const [editingRate, setEditingRate] = useState(false)
+  const [editRate, setEditRate] = useState('')
 
   const fetchReceipt = useCallback(async () => {
     if (!tripId || !receiptId) return
@@ -116,12 +123,22 @@ export default function ReceiptDetail() {
           .eq('receipt_id', receiptId)
           .is('deleted_at', null)
 
+        // The exchange rate is only shown when the trip uses another currency
+        const { data: tripData } = await supabase
+          .from('trips')
+          .select('base_currency')
+          .eq('invite_code', tripId)
+          .single()
+        setBaseCurrency(tripData?.base_currency ?? null)
+
         // Transform database columns to UI format
         const transformed: Receipt = {
           id: data.id,
           vendor_name: data.vendor_name,
           receipt_date: data.receipt_date,
           currency: data.receipt_currency || 'USD',
+          exchange_rate: data.exchange_rate,
+          rate_date: data.receipt_date || data.created_at.slice(0, 10),
           subtotal_cents: data.subtotal ? Math.round(data.subtotal * 100) : null,
           total_cents: data.total ? Math.round(data.total * 100) : null,
           tip_cents: data.tip_amount ? Math.round(data.tip_amount * 100) : null,
@@ -201,6 +218,7 @@ export default function ReceiptDetail() {
       })),
       tax_lines: receipt.tax_lines.map((t) => ({ amount_cents: t.amount_cents })),
       tip_cents: receipt.tip_cents,
+      total_cents: receipt.total_cents,
     }
 
     return calculatePerPersonBreakdown(receiptData)
@@ -324,6 +342,27 @@ export default function ReceiptDetail() {
     setEditingPayers(true)
   }
 
+  const handleRateUpdate = async () => {
+    if (!receipt || !baseCurrency) return
+
+    setIsSaving(true)
+
+    const { error: updateError } = await supabase
+      .from('receipts')
+      .update({ exchange_rate: exchangeRateToSave(editRate, receipt.currency, baseCurrency) })
+      .eq('id', receipt.id)
+
+    if (updateError) {
+      console.error('Failed to update exchange rate:', updateError)
+      setError('Failed to update the exchange rate. Please try again.')
+    } else {
+      await fetchReceipt()
+      setEditingRate(false)
+    }
+
+    setIsSaving(false)
+  }
+
   const getPayersDisplay = () => {
     if (!receipt) return 'Unknown'
 
@@ -433,6 +472,62 @@ export default function ReceiptDetail() {
             <p className="font-semibold text-gray-900 text-lg">{formatCurrency(receipt.total_cents)}</p>
           </div>
         </div>
+
+        {/* Exchange Rate Section */}
+        {baseCurrency && baseCurrency !== receipt.currency && (
+          <div className="border-t py-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-medium text-gray-500 uppercase">Exchange Rate</span>
+              {!editingRate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditRate(receipt.exchange_rate?.toString() ?? '')
+                    setEditingRate(true)
+                  }}
+                  className="text-sm text-blue-600 hover:text-blue-800"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+
+            {editingRate ? (
+              <div className="space-y-3">
+                <ExchangeRateInput
+                  baseCurrency={baseCurrency}
+                  currency={receipt.currency}
+                  date={receipt.rate_date}
+                  value={editRate}
+                  onChange={setEditRate}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRateUpdate}
+                    disabled={isSaving}
+                    className="text-sm bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingRate(false)}
+                    className="text-sm text-gray-600 hover:text-gray-800 px-4 py-2"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="font-semibold text-gray-900">
+                {receipt.exchange_rate
+                  ? `1 ${baseCurrency} = ${receipt.exchange_rate} ${receipt.currency}`
+                  : 'Automatic, from the receipt date'}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Paid By Section - Multi-payer */}
         <div className="border-t pt-4">

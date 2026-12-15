@@ -289,19 +289,19 @@ class TestOCRRouter:
     def test_parse_receipt_with_base64(self, mock_parse):
         """POST /ocr/parse/base64 should parse base64 image data."""
         mock_result = OCRResult(
-            vendor="Test Restaurant",
-            date="2024-01-15",
+            vendor_name="Test Restaurant",
+            receipt_date="2024-01-15",
             currency="USD",
             line_items=[
-                LineItemParsed(description="Burger", amount=15.99, category="food"),
-                LineItemParsed(description="Beer", amount=8.50, category="alcohol"),
+                LineItemParsed(description="Burger", unit_price_cents=1599, category="food"),
+                LineItemParsed(description="Beer", unit_price_cents=850, category="alcohol"),
             ],
             tax_lines=[
-                TaxLineParsed(description="Sales Tax", amount=2.20),
+                TaxLineParsed(tax_type="Sales Tax", amount_cents=220),
             ],
-            subtotal=24.49,
-            total=26.69,
-            tip=None,
+            subtotal_cents=2449,
+            total_cents=2669,
+            tip_cents=None,
         )
         mock_parse.return_value = mock_result
 
@@ -315,13 +315,13 @@ class TestOCRRouter:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["vendor"] == "Test Restaurant"
-        assert data["date"] == "2024-01-15"
+        assert data["vendor_name"] == "Test Restaurant"
+        assert data["receipt_date"] == "2024-01-15"
         assert data["currency"] == "USD"
         assert len(data["line_items"]) == 2
         assert data["line_items"][0]["description"] == "Burger"
-        assert data["line_items"][0]["amount"] == 15.99
-        assert data["total"] == 26.69
+        assert data["line_items"][0]["unit_price_cents"] == 1599
+        assert data["total_cents"] == 2669
         mock_parse.assert_called_once_with("SGVsbG8gV29ybGQ=", "image/png")
 
     @patch("app.routers.ocr.parse_receipt_image")
@@ -364,11 +364,11 @@ class TestOCRRouter:
     def test_parse_receipt_upload_with_file(self, mock_parse):
         """POST /ocr/parse/upload should parse uploaded file."""
         mock_result = OCRResult(
-            vendor="Grocery Store",
-            total=45.99,
+            vendor_name="Grocery Store",
+            total_cents=4599,
             line_items=[
-                LineItemParsed(description="Apples", amount=5.99),
-                LineItemParsed(description="Milk", amount=4.00),
+                LineItemParsed(description="Apples", unit_price_cents=599),
+                LineItemParsed(description="Milk", unit_price_cents=400),
             ]
         )
         mock_parse.return_value = mock_result
@@ -383,8 +383,8 @@ class TestOCRRouter:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["vendor"] == "Grocery Store"
-        assert data["total"] == 45.99
+        assert data["vendor_name"] == "Grocery Store"
+        assert data["total_cents"] == 4599
         mock_parse.assert_called_once()
         # Verify it was called with the file content and media type
         call_args = mock_parse.call_args
@@ -394,7 +394,7 @@ class TestOCRRouter:
     @patch("app.routers.ocr.parse_receipt_image")
     def test_parse_receipt_upload_with_png(self, mock_parse):
         """POST /ocr/parse/upload should handle PNG files."""
-        mock_parse.return_value = OCRResult(vendor="Shop")
+        mock_parse.return_value = OCRResult(vendor_name="Shop")
 
         response = client.post(
             "/ocr/parse/upload",
@@ -437,30 +437,30 @@ class TestOCRRouter:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["vendor"] is None
-        assert data["date"] is None
+        assert data["vendor_name"] is None
+        assert data["receipt_date"] is None
         assert data["line_items"] == []
-        assert data["total"] is None
+        assert data["total_cents"] is None
 
     @patch("app.routers.ocr.parse_receipt_image")
     def test_parse_receipt_with_all_fields(self, mock_parse):
         """POST /ocr/parse/base64 should return all OCR fields when present."""
         mock_result = OCRResult(
-            vendor="Fine Dining Restaurant",
-            date="2024-12-25",
+            vendor_name="Fine Dining Restaurant",
+            receipt_date="2024-12-25",
             currency="EUR",
             line_items=[
-                LineItemParsed(description="Appetizer", amount=12.00, category="food"),
-                LineItemParsed(description="Main Course", amount=35.00, category="food"),
-                LineItemParsed(description="Wine", amount=25.00, category="alcohol"),
-                LineItemParsed(description="Dessert", amount=10.00, category="food"),
+                LineItemParsed(description="Appetizer", unit_price_cents=1200, category="food"),
+                LineItemParsed(description="Main Course", unit_price_cents=3500, category="food"),
+                LineItemParsed(description="Wine", unit_price_cents=2500, category="alcohol"),
+                LineItemParsed(description="Dessert", unit_price_cents=1000, category="food"),
             ],
             tax_lines=[
-                TaxLineParsed(description="VAT", amount=16.40),
+                TaxLineParsed(tax_type="VAT", amount_cents=1640),
             ],
-            subtotal=82.00,
-            total=98.40,
-            tip=15.00,
+            subtotal_cents=8200,
+            total_cents=9840,
+            tip_cents=1500,
         )
         mock_parse.return_value = mock_result
 
@@ -471,15 +471,15 @@ class TestOCRRouter:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["vendor"] == "Fine Dining Restaurant"
-        assert data["date"] == "2024-12-25"
+        assert data["vendor_name"] == "Fine Dining Restaurant"
+        assert data["receipt_date"] == "2024-12-25"
         assert data["currency"] == "EUR"
         assert len(data["line_items"]) == 4
         assert len(data["tax_lines"]) == 1
-        assert data["tax_lines"][0]["description"] == "VAT"
-        assert data["subtotal"] == 82.00
-        assert data["total"] == 98.40
-        assert data["tip"] == 15.00
+        assert data["tax_lines"][0]["tax_type"] == "VAT"
+        assert data["subtotal_cents"] == 8200
+        assert data["total_cents"] == 9840
+        assert data["tip_cents"] == 1500
 
 
 class TestCORS:
