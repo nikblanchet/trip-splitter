@@ -218,6 +218,7 @@ export default function ReceiptDetail() {
       })),
       tax_lines: receipt.tax_lines.map((t) => ({ amount_cents: t.amount_cents })),
       tip_cents: receipt.tip_cents,
+      total_cents: receipt.total_cents,
     }
 
     return calculatePerPersonBreakdown(receiptData)

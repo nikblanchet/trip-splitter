@@ -25,6 +25,7 @@ export interface ReceiptData {
   line_items: LineItem[]
   tax_lines: TaxLine[]
   tip_cents: number | null
+  total_cents: number | null // null if the receipt has no recorded total
 }
 
 export interface PerPersonBreakdown {
@@ -48,7 +49,13 @@ export interface PerPersonBreakdown {
  *    assigned amount
  * 4. Return results sorted by total descending
  *
- * @param receipt - Receipt data containing line items, tax lines, and tip
+ * Nobody is charged more than the receipt total. Some receipts list a tax that
+ * is already part of the item prices, as is common for IVA in Mexico, and
+ * adding it again would charge people more than was paid. The balances on the
+ * Settlements page follow the same rule (calculate_cost_multipliers in
+ * settlement.py), so change both together.
+ *
+ * @param receipt - Receipt data containing line items, tax lines, tip, and total
  * @returns Array of per-person breakdowns sorted by total descending
  */
 export function calculatePerPersonBreakdown(
@@ -56,12 +63,35 @@ export function calculatePerPersonBreakdown(
 ): PerPersonBreakdown[] {
   const breakdown = new Map<string, PerPersonBreakdown>()
 
+  // Work out how much to charge, up to the receipt total
+  const itemsTotal = receipt.line_items.reduce(
+    (sum, item) => sum + item.unit_price_cents * item.quantity,
+    0
+  )
+  const listedTax = receipt.tax_lines.reduce(
+    (sum, tax) => sum + tax.amount_cents,
+    0
+  )
+  const listedTip = receipt.tip_cents || 0
+  const fullCost = itemsTotal + listedTax + listedTip
+  const chargedTotal = receipt.total_cents
+    ? Math.min(fullCost, receipt.total_cents)
+    : fullCost
+
+  // Count items first, then tip, so that a tax already included in the prices
+  // is what gets left out. Items only shrink if the total is below them, which
+  // means there was a discount
+  const chargedItems = Math.min(itemsTotal, chargedTotal)
+  const tipTotal = Math.min(listedTip, chargedTotal - chargedItems)
+  const taxTotal = chargedTotal - chargedItems - tipTotal
+  const itemsFactor = itemsTotal > 0 ? chargedItems / itemsTotal : 1
+
   // Calculate total shares across all items to prorate tax and tip
   let totalAssignedAmount = 0
   const participantItemTotals = new Map<string, number>()
 
   receipt.line_items.forEach((item) => {
-    const itemTotal = item.unit_price_cents * item.quantity
+    const itemTotal = item.unit_price_cents * item.quantity * itemsFactor
     const totalShares = item.assignments.reduce((sum, a) => sum + a.shares, 0)
 
     if (totalShares > 0) {
@@ -92,13 +122,6 @@ export function calculatePerPersonBreakdown(
       })
     }
   })
-
-  // Calculate tax and tip total
-  const taxTotal = receipt.tax_lines.reduce(
-    (sum, tax) => sum + tax.amount_cents,
-    0
-  )
-  const tipTotal = receipt.tip_cents || 0
 
   // Prorate tax and tip based on items share
   breakdown.forEach((entry, participantId) => {

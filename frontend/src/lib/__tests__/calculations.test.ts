@@ -17,6 +17,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 100 }],
       tip_cents: 200,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -41,6 +42,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 100 }], // $1.00
       tip_cents: 200, // $2.00
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -70,6 +72,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 100 }], // $1.00
       tip_cents: 200, // $2.00
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -101,6 +104,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -137,6 +141,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 300 }], // $3.00 total tax
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -172,6 +177,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: 400, // $4.00 total tip
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -200,6 +206,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: 200,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -223,6 +230,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 100 }],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -268,6 +276,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -297,6 +306,7 @@ describe('calculatePerPersonBreakdown', () => {
         { amount_cents: 30 }, // alcohol tax
       ],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -318,6 +328,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -346,6 +357,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 300 }],
       tip_cents: 600,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -377,6 +389,7 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [{ amount_cents: 600 }],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -392,6 +405,7 @@ describe('calculatePerPersonBreakdown', () => {
       line_items: [],
       tax_lines: [{ amount_cents: 100 }],
       tip_cents: 200,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
@@ -412,12 +426,92 @@ describe('calculatePerPersonBreakdown', () => {
       ],
       tax_lines: [],
       tip_cents: null,
+      total_cents: null,
     }
 
     const result = calculatePerPersonBreakdown(receipt)
 
     // Zero total shares means item isn't really assigned
     expect(result).toEqual([])
+  })
+})
+// The balance calculation in backend/app/services/settlement.py follows the
+// same rule, so this page and the Settlements page agree.
+describe('calculatePerPersonBreakdown never exceeds the receipt total', () => {
+  const alice = { participant_id: 'p1', participant_name: 'Alice', shares: 1 }
+  const bob = { participant_id: 'p2', participant_name: 'Bob', shares: 1 }
+  const item = (unit_price_cents: number, ...assignments: (typeof alice)[]) => ({
+    unit_price_cents,
+    quantity: 1,
+    assignments,
+  })
+
+  it('does not add a tax that is already included in the prices', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(11600, alice, bob)],
+      tax_lines: [{ amount_cents: 1600 }],
+      tip_cents: null,
+      total_cents: 11600,
+    })
+
+    expect(result.map((person) => person.total)).toEqual([5800, 5800])
+    expect(result.map((person) => person.taxShare)).toEqual([0, 0])
+  })
+
+  it('still adds the tip when the tax is already included', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(11600, alice, bob)],
+      tax_lines: [{ amount_cents: 1600 }],
+      tip_cents: 1000,
+      total_cents: 12600,
+    })
+
+    expect(result[0]).toMatchObject({ itemsTotal: 5800, taxShare: 0, tipShare: 500, total: 6300 })
+  })
+
+  it('adds tax and tip in full when they are part of the total', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(10000, alice, bob)],
+      tax_lines: [{ amount_cents: 800 }],
+      tip_cents: 1200,
+      total_cents: 12000,
+    })
+
+    expect(result[0]).toMatchObject({ itemsTotal: 5000, taxShare: 400, tipShare: 600, total: 6000 })
+  })
+
+  it('shares a discount that makes the total less than the items', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(6000, alice), item(4000, bob)],
+      tax_lines: [],
+      tip_cents: null,
+      total_cents: 9000,
+    })
+
+    expect(result.map((person) => person.total)).toEqual([5400, 3600])
+  })
+
+  it('does not charge for a part of the total that no item explains', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(2000, alice)],
+      tax_lines: [],
+      tip_cents: null,
+      total_cents: 10000,
+    })
+
+    expect(result[0].total).toBe(2000)
+  })
+
+  it('counts unassigned items toward the total', () => {
+    const result = calculatePerPersonBreakdown({
+      line_items: [item(5800, alice), item(5800)],
+      tax_lines: [{ amount_cents: 1600 }],
+      tip_cents: null,
+      total_cents: 11600,
+    })
+
+    expect(result).toHaveLength(1)
+    expect(result[0]).toMatchObject({ taxShare: 0, total: 5800 })
   })
 })
 
