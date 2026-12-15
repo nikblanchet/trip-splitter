@@ -63,8 +63,9 @@ async def parse_receipt_image(
         image_base64 = image_data
 
     message = await client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=2048,
+        model="claude-sonnet-5-5",
+        # Covers the model's thinking as well as the JSON
+        max_tokens=16000,
         messages=[
             {
                 "role": "user",
@@ -84,10 +85,15 @@ async def parse_receipt_image(
                 ],
             }
         ],
+        # Low effort is enough to read a receipt and keeps the wait short. Sent as
+        # extra_body because older SDK versions have no output_config argument
+        extra_body={"output_config": {"effort": "low"}},
     )
 
-    # Extract the text content from the response
-    response_text = message.content[0].text
+    # The response can start with thinking blocks, and has no text if it was refused
+    response_text = next(
+        (block.text for block in message.content if block.type == "text"), ""
+    )
 
     # Parse JSON response
     try:

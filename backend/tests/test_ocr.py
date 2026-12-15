@@ -48,6 +48,7 @@ class TestParseReceiptImage:
         # Create mock response
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps(sample_ocr_response)
         mock_message.content = [mock_content]
 
@@ -87,6 +88,7 @@ class TestParseReceiptImage:
         """Test that parse_receipt_image handles bytes input correctly."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps(sample_ocr_response)
         mock_message.content = [mock_content]
 
@@ -106,6 +108,7 @@ class TestParseReceiptImage:
         """Test handling of invalid JSON response from API."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = "This is not valid JSON"
         mock_message.content = [mock_content]
 
@@ -127,6 +130,7 @@ class TestParseReceiptImage:
         """Test that JSON can be extracted even with surrounding text."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         # API sometimes wraps JSON in text
         mock_content.text = 'Here is the extracted data: {"vendor": "Coffee Shop", "date": null, "currency": "USD", "line_items": [], "tax_lines": [], "subtotal": null, "total": 5.50, "tip": null} Hope this helps!'
         mock_message.content = [mock_content]
@@ -162,6 +166,7 @@ class TestParseReceiptImage:
         """Test handling of incomplete/partial response data."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         # Only some fields present
         mock_content.text = json.dumps({
             "vendor": "Mystery Store",
@@ -189,6 +194,7 @@ class TestParseReceiptImage:
         """Test handling of null values in response."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps({
             "vendor": None,
             "date": None,
@@ -218,6 +224,7 @@ class TestParseReceiptImage:
         """Test parsing receipt with tip included."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps({
             "vendor": "Restaurant",
             "date": "2024-01-20",
@@ -245,6 +252,7 @@ class TestParseReceiptImage:
         """Test parsing receipts with different currencies."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps({
             "vendor": "Tienda Mexico",
             "date": "2024-01-20",
@@ -272,6 +280,7 @@ class TestParseReceiptImage:
         """Test that the API is called with correct parameters."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps({"vendor": "Test", "line_items": [], "tax_lines": []})
         mock_message.content = [mock_content]
 
@@ -287,7 +296,7 @@ class TestParseReceiptImage:
             call_kwargs = mock_client.messages.create.call_args.kwargs
 
             # Check model
-            assert call_kwargs["model"] == "claude-sonnet-4-20250514"
+            assert call_kwargs["model"] == "claude-sonnet-5-5"
 
             # Check message structure
             messages = call_kwargs["messages"]
@@ -307,6 +316,7 @@ class TestParseReceiptImage:
         """Test parsing receipt with multiple line items in different categories."""
         mock_message = MagicMock()
         mock_content = MagicMock()
+        mock_content.type = "text"
         mock_content.text = json.dumps({
             "vendor": "Mixed Store",
             "date": "2024-01-20",
@@ -337,3 +347,34 @@ class TestParseReceiptImage:
             assert "food" in categories
             assert "drink" in categories
             assert "shopping" in categories
+
+    @pytest.mark.asyncio
+    async def test_parse_receipt_skips_thinking_before_the_answer(
+        self, mock_settings, sample_ocr_response
+    ):
+        """The model can think first, so the JSON is not always the first block."""
+        thinking = MagicMock(spec=["type", "thinking", "signature"])
+        thinking.type = "thinking"
+        answer = MagicMock()
+        answer.type = "text"
+        answer.text = json.dumps(sample_ocr_response)
+
+        with patch("app.services.ocr.AsyncAnthropic") as mock_client_class:
+            create = AsyncMock(return_value=MagicMock(content=[thinking, answer]))
+            mock_client_class.return_value.messages.create = create
+
+            result = await parse_receipt_image("base64_image_data", "image/jpeg")
+
+        assert result.vendor_name == "Test Restaurant"
+        assert result.total_cents == 2212
+
+    @pytest.mark.asyncio
+    async def test_parse_receipt_handles_reply_without_text(self, mock_settings):
+        """A reply with no text, such as a refusal, gives an empty result to fill in."""
+        with patch("app.services.ocr.AsyncAnthropic") as mock_client_class:
+            create = AsyncMock(return_value=MagicMock(content=[]))
+            mock_client_class.return_value.messages.create = create
+
+            result = await parse_receipt_image("base64_image_data", "image/jpeg")
+
+        assert result == OCRResult()
