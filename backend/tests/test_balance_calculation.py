@@ -15,6 +15,7 @@ class TestCalculateBalances:
     async def test_empty_trip_returns_zero_balances(self):
         """Trip with participants but no receipts should return zero balances."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -40,6 +41,7 @@ class TestCalculateBalances:
     async def test_single_receipt_payer_gets_full_credit(self):
         """Payer of a receipt should get full credit for the total amount."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
             ],
@@ -72,6 +74,7 @@ class TestCalculateBalances:
     async def test_all_participants_zero_when_no_receipts(self):
         """All participants should have zero balance when there are no receipts."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -100,6 +103,7 @@ class TestCalculateBalances:
     async def test_equal_share_split_between_two_participants(self):
         """Two participants with equal shares should split item cost evenly."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -140,6 +144,7 @@ class TestCalculateBalances:
     async def test_unequal_share_split_calculates_proportionally(self):
         """Unequal shares should split proportionally."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -181,6 +186,7 @@ class TestCalculateBalances:
     async def test_participant_with_multiple_item_assignments(self):
         """Participant assigned to multiple items should sum all their shares."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -227,6 +233,7 @@ class TestCalculateBalances:
     async def test_unassigned_items_split_equally_among_all(self):
         """Unassigned items should be split equally among all participants."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -267,6 +274,7 @@ class TestCalculateBalances:
     async def test_mixed_assigned_and_unassigned_items(self):
         """Trip with both assigned and unassigned items calculates correctly."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -311,6 +319,7 @@ class TestCalculateBalances:
     async def test_direct_payment_adjusts_both_balances(self):
         """Direct payment should increase payer's balance and decrease recipient's."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -348,6 +357,7 @@ class TestCalculateBalances:
     async def test_multiple_direct_payments_accumulate(self):
         """Multiple direct payments should accumulate correctly."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -424,6 +434,7 @@ class TestCalculateBalances:
     async def test_missing_participant_id_in_assignment_skipped(self):
         """Assignments with missing or invalid participant_id should be skipped."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
             ],
@@ -466,6 +477,7 @@ class TestCalculateBalances:
     async def test_decimal_precision_maintained(self):
         """Decimal precision should be maintained and rounded to 2 decimal places."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -515,6 +527,7 @@ class TestCalculateBalances:
     async def test_receipt_with_no_payer_ignored(self):
         """Receipt with missing payer_participant_id should not add credit."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
             ],
@@ -547,6 +560,7 @@ class TestCalculateBalances:
     async def test_line_item_with_missing_amount_treated_as_zero(self):
         """Line item with missing amount should be treated as zero."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
             ],
@@ -583,6 +597,7 @@ class TestCalculateBalances:
     async def test_assignment_for_nonexistent_line_item_ignored(self):
         """Assignment referencing nonexistent line_item should be ignored."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
             ],
@@ -621,6 +636,7 @@ class TestCalculateBalances:
     async def test_multiple_receipts_with_different_payers(self):
         """Multiple receipts paid by different people should all contribute credit."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -665,6 +681,7 @@ class TestCalculateBalances:
     async def test_zero_share_assignment_contributes_nothing(self):
         """Assignment with zero share should not contribute to participant's consumption."""
         mock_data = {
+            "base_currency": "USD",
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
                 {"id": "p2", "trip_id": "trip1", "primary_alias": "Bob"},
@@ -716,9 +733,10 @@ class TestCalculateBalancesFromDatabaseRows:
         """Empty tables behind a fake Supabase REST API; tests add the rows.
 
         Like the real API, it returns soft-deleted rows unless the request
-        asks for deleted_at=is.null.
+        asks for deleted_at=is.null. Set a table to None to make requests for it fail.
         """
         tables = {
+            "trips": [{"base_currency": "USD"}],
             "participants": [],
             "receipts": [],
             "line_items": [],
@@ -730,6 +748,8 @@ class TestCalculateBalancesFromDatabaseRows:
 
         def handle_request(request: httpx.Request) -> httpx.Response:
             rows = tables[request.url.path.rsplit("/", 1)[-1]]
+            if rows is None:
+                return httpx.Response(500)
             if request.url.params.get("deleted_at") == "is.null":
                 rows = [row for row in rows if row["deleted_at"] is None]
             return httpx.Response(200, json=rows)
@@ -811,7 +831,18 @@ class TestCalculateBalancesFromDatabaseRows:
         tables["participants"] += [{"id": pid, "deleted_at": None} for pid in participant_ids]
 
     @staticmethod
-    def add_receipt(tables, receipt_id, items, *, total, tip=None, taxes=()):
+    def add_receipt(
+        tables,
+        receipt_id,
+        items,
+        *,
+        total,
+        tip=None,
+        taxes=(),
+        currency="USD",
+        receipt_date="2026-01-28",
+        exchange_rate=None,
+    ):
         """Add a receipt paid in full by p1.
 
         Each item is (amount, participant_ids). The participants share the item
@@ -823,6 +854,10 @@ class TestCalculateBalancesFromDatabaseRows:
                 "payer_participant_id": None,
                 "total": total,
                 "tip_amount": tip,
+                "receipt_currency": currency,
+                "receipt_date": receipt_date,
+                "exchange_rate": exchange_rate,
+                "created_at": "2026-01-30T09:00:00+00:00",
                 "deleted_at": None,
             }
         )
@@ -912,3 +947,145 @@ class TestCalculateBalancesFromDatabaseRows:
 
         # Each person owes $50 for the item and none of the deleted $10
         assert balances == {"p1": 60.0, "p2": -50.0}
+
+    @pytest.fixture
+    def exchange_rates(self):
+        """Rates the fake lookup knows, keyed by (from, to, date); any other fails."""
+        rates = {}
+
+        async def fake_fetch_rate(from_currency, to_currency, rate_date):
+            key = (from_currency, to_currency, rate_date.isoformat())
+            if key not in rates:
+                raise ValueError(f"Could not fetch exchange rate for {from_currency} to {to_currency}")
+            return rates[key], "frankfurter", False
+
+        with patch("app.services.settlement.fetch_rate", fake_fetch_rate):
+            yield rates
+
+    @pytest.mark.asyncio
+    async def test_foreign_receipt_converted_at_receipt_date_rate(
+        self, supabase_tables, exchange_rates
+    ):
+        """Regression: 1,000 pesos used to count as $1,000."""
+        exchange_rates["USD", "MXN", "2026-01-28"] = 20.0
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables, "r1", [(900.00, ["p1", "p2"])], tip=100.00, total=1000.00, currency="MXN"
+        )
+
+        balances = await calculate_balances("trip1")
+
+        # 1,000 MXN at 20 MXN per USD is $50, so each person owes $25
+        assert balances == {"p1": 25.0, "p2": -25.0}
+
+    @pytest.mark.asyncio
+    async def test_rate_saved_on_receipt_used_instead_of_lookup(
+        self, supabase_tables, exchange_rates
+    ):
+        """A rate someone entered for a receipt should beat the automatic one."""
+        exchange_rates["USD", "MXN", "2026-01-28"] = 20.0
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables,
+            "r1",
+            [(1000.00, ["p1", "p2"])],
+            total=1000.00,
+            currency="MXN",
+            exchange_rate=25.0,
+        )
+
+        balances = await calculate_balances("trip1")
+
+        # 1,000 MXN at the entered 25 MXN per USD is $40, so each person owes $20
+        assert balances == {"p1": 20.0, "p2": -20.0}
+
+    @pytest.mark.asyncio
+    async def test_receipts_in_different_currencies_added_in_trip_currency(
+        self, supabase_tables, exchange_rates
+    ):
+        """A trip that is not in USD should convert dollars and leave pesos alone."""
+        supabase_tables["trips"] = [{"base_currency": "MXN"}]
+        exchange_rates["MXN", "USD", "2026-01-28"] = 0.05
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(supabase_tables, "r1", [(300.00, ["p2"])], total=300.00, currency="MXN")
+        self.add_receipt(supabase_tables, "r2", [(10.00, ["p2"])], total=10.00, currency="USD")
+
+        balances = await calculate_balances("trip1")
+
+        # 300 MXN, plus 10 USD at 0.05 USD per MXN, which is 200 MXN
+        assert balances == {"p1": 500.0, "p2": -500.0}
+
+    @pytest.mark.asyncio
+    async def test_receipt_without_date_uses_day_it_was_added(
+        self, supabase_tables, exchange_rates
+    ):
+        """The receipt date is optional, so fall back to created_at for the rate."""
+        exchange_rates["USD", "MXN", "2026-01-30"] = 20.0
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(
+            supabase_tables,
+            "r1",
+            [(1000.00, ["p2"])],
+            total=1000.00,
+            currency="MXN",
+            receipt_date=None,
+        )
+
+        balances = await calculate_balances("trip1")
+
+        assert balances == {"p1": 50.0, "p2": -50.0}
+
+    @pytest.mark.asyncio
+    async def test_foreign_direct_payments_converted(self, supabase_tables, exchange_rates):
+        """Payments between people use a saved rate, or the rate on the payment date."""
+        exchange_rates["USD", "MXN", "2026-02-01"] = 20.0
+        self.add_participants(supabase_tables, "p1", "p2")
+        payment = {
+            "from_participant_id": "p2",
+            "to_participant_id": "p1",
+            "amount": 1000.00,
+            "currency": "MXN",
+            "payment_date": "2026-02-01",
+            "created_at": "2026-02-03T09:00:00+00:00",
+            "deleted_at": None,
+        }
+        supabase_tables["direct_payments"] = [
+            {"id": "dp1", "exchange_rate": None, **payment},
+            {"id": "dp2", "exchange_rate": 25.0, **payment},
+        ]
+
+        balances = await calculate_balances("trip1")
+
+        # $50 at the looked-up 20, plus $40 at the entered 25
+        assert balances == {"p1": -90.0, "p2": 90.0}
+
+    @pytest.mark.asyncio
+    async def test_missing_rate_raises_instead_of_guessing(self, supabase_tables, exchange_rates):
+        """With no rate there is no right answer, so do not return a wrong one."""
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(supabase_tables, "r1", [(1000.00, ["p2"])], total=1000.00, currency="MXN")
+
+        with pytest.raises(ValueError, match="USD to MXN"):
+            await calculate_balances("trip1")
+
+    @pytest.mark.asyncio
+    async def test_older_receipt_with_single_payer_converted(self, supabase_tables, exchange_rates):
+        """Receipts from before receipt_payments existed need converting too."""
+        exchange_rates["USD", "MXN", "2026-01-28"] = 20.0
+        self.add_participants(supabase_tables, "p1", "p2")
+        self.add_receipt(supabase_tables, "r1", [(1000.00, ["p2"])], total=1000.00, currency="MXN")
+        supabase_tables["receipts"][0]["payer_participant_id"] = "p1"
+        supabase_tables["receipt_payments"] = []
+
+        balances = await calculate_balances("trip1")
+
+        assert balances == {"p1": 50.0, "p2": -50.0}
+
+    @pytest.mark.asyncio
+    async def test_failed_trip_lookup_raises_instead_of_assuming_usd(self, supabase_tables):
+        """Without the trip's currency, any balance could be in the wrong one."""
+        supabase_tables["trips"] = None
+        self.add_participants(supabase_tables, "p1")
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await calculate_balances("trip1")

@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { parseReceipt } from '../lib/api'
 import { supabase } from '../lib/supabase'
+import { exchangeRateToSave } from '../lib/exchangeRate'
+import ExchangeRateInput from '../components/ExchangeRateInput'
 import MultiPayerPicker, { type PayerPayment } from '../components/MultiPayerPicker'
 import Spinner from '../components/Spinner'
 
@@ -40,11 +42,13 @@ export default function AddReceipt() {
   const [error, setError] = useState<string | null>(null)
   const [step, setStep] = useState<'upload' | 'edit'>('upload')
   const [tripUuid, setTripUuid] = useState<string | null>(null)
+  const [baseCurrency, setBaseCurrency] = useState<string | null>(null)
 
   // Parsed receipt data
   const [vendorName, setVendorName] = useState('')
   const [receiptDate, setReceiptDate] = useState('')
   const [currency, setCurrency] = useState('USD')
+  const [exchangeRate, setExchangeRate] = useState('')
   const [lineItems, setLineItems] = useState<ParsedLineItem[]>([])
   const [taxLines, setTaxLines] = useState<ParsedTaxLine[]>([])
   const [subtotalCents, setSubtotalCents] = useState(0)
@@ -60,14 +64,17 @@ export default function AddReceipt() {
       try {
         const { data, error: tripError } = await supabase
           .from('trips')
-          .select('id')
+          .select('id, base_currency')
           .eq('invite_code', tripId)
           .single()
         if (tripError) {
           setError('Trip not found. Please check the invite code.')
           return
         }
-        if (data) setTripUuid(data.id)
+        if (data) {
+          setTripUuid(data.id)
+          setBaseCurrency(data.base_currency || 'USD')
+        }
       } catch {
         setError('Unable to load trip information.')
       }
@@ -175,7 +182,7 @@ export default function AddReceipt() {
   }
 
   const handleSave = async () => {
-    if (!tripUuid) {
+    if (!tripUuid || !baseCurrency) {
       setError('Trip not found. Please go back and try again.')
       return
     }
@@ -231,6 +238,7 @@ export default function AddReceipt() {
           vendor_name: vendorName || null,
           receipt_date: receiptDate || null,
           receipt_currency: currency,
+          exchange_rate: exchangeRateToSave(exchangeRate, currency, baseCurrency),
           subtotal: (subtotalCents || calculateSubtotal()) / 100,
           total: effectiveTotal / 100,
           tip_amount: tipCents ? tipCents / 100 : null,
@@ -434,7 +442,10 @@ export default function AddReceipt() {
             <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
             <select
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                setCurrency(e.target.value)
+                setExchangeRate('') // Any rate typed so far was for the old currency
+              }}
               className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base"
             >
               {CURRENCIES.map((c) => (
@@ -445,6 +456,15 @@ export default function AddReceipt() {
             </select>
           </div>
 
+          {baseCurrency && (
+            <ExchangeRateInput
+              baseCurrency={baseCurrency}
+              currency={currency}
+              date={receiptDate}
+              value={exchangeRate}
+              onChange={setExchangeRate}
+            />
+          )}
         </div>
 
         {/* Paid By - Multi-payer support */}

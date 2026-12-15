@@ -113,7 +113,9 @@ async def fetch_rate_from_api(
     rate_date: date
 ) -> Optional[float]:
     """
-    Fetch exchange rate from frankfurter.app API.
+    Fetch exchange rate from the Frankfurter API (European Central Bank rates).
+
+    Weekends and holidays return the rate from the last working day.
 
     Args:
         from_currency: Source currency code
@@ -126,7 +128,7 @@ async def fetch_rate_from_api(
     async with httpx.AsyncClient() as client:
         try:
             response = await client.get(
-                f"https://api.frankfurter.app/{rate_date.isoformat()}",
+                f"https://api.frankfurter.dev/v1/{rate_date.isoformat()}",
                 params={
                     "from": from_currency.upper(),
                     "to": to_currency.upper(),
@@ -152,6 +154,8 @@ async def fetch_rate(
     """
     Get exchange rate, trying cache first, then API.
 
+    A future date uses today's rate, because there is no rate for it yet.
+
     Args:
         from_currency: Source currency code
         to_currency: Target currency code
@@ -163,6 +167,8 @@ async def fetch_rate(
     Raises:
         ValueError: If rate cannot be fetched
     """
+    rate_date = min(rate_date, date.today())
+
     # Check cache first
     cached = await get_cached_rate(from_currency, to_currency, rate_date)
     if cached:

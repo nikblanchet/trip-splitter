@@ -2,7 +2,7 @@
 
 import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
-from datetime import date
+from datetime import date, timedelta
 import httpx
 
 from app.services.exchange import (
@@ -346,7 +346,7 @@ class TestFetchRateFromApi:
 
     @pytest.mark.asyncio
     async def test_calls_correct_api_url(self):
-        """Test that the correct frankfurter.app URL is called."""
+        """Test that the correct frankfurter URL is called."""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"rates": {"EUR": 0.85}}
@@ -362,7 +362,7 @@ class TestFetchRateFromApi:
 
             # Verify the correct URL and params
             call_args = mock_client.get.call_args
-            assert call_args[0][0] == "https://api.frankfurter.app/2024-01-15"
+            assert call_args[0][0] == "https://api.frankfurter.dev/v1/2024-01-15"
             assert call_args.kwargs["params"]["from"] == "USD"
             assert call_args.kwargs["params"]["to"] == "EUR"
 
@@ -519,3 +519,20 @@ class TestFetchRate:
 
                     assert rate == 17.5
                     assert cached is False
+
+    @pytest.mark.asyncio
+    async def test_future_date_uses_todays_rate(self, mock_settings):
+        """Prepaid bookings can be dated in the future, where no rate exists yet."""
+        today = date.today()
+
+        with patch("app.services.exchange.get_cached_rate", new_callable=AsyncMock) as mock_get_cache:
+            with patch("app.services.exchange.fetch_rate_from_api", new_callable=AsyncMock) as mock_api:
+                with patch("app.services.exchange.save_rate", new_callable=AsyncMock) as mock_save:
+                    mock_get_cache.return_value = None
+                    mock_api.return_value = 17.5
+
+                    await fetch_rate("USD", "MXN", today + timedelta(days=30))
+
+                    mock_api.assert_called_once_with("USD", "MXN", today)
+                    # Saved under today, so the real rate is fetched once the date arrives
+                    mock_save.assert_called_once_with("USD", "MXN", 17.5, today, "frankfurter")

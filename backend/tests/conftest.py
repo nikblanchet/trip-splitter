@@ -81,6 +81,7 @@ def complex_trip_data(
 ):
     """Complete trip data matching fetch_trip_data() return format."""
     return {
+        "base_currency": "USD",
         "participants": sample_participants,
         "receipts": [sample_receipt],
         "line_items": sample_line_items,

@@ -1,9 +1,15 @@
+import asyncio
+from datetime import date
 from typing import Optional
 from decimal import Decimal, ROUND_HALF_UP
 import httpx
 
 from ..config import get_settings
 from ..models import Balance, Settlement
+from .exchange import fetch_rate
+
+# The default for currency columns in the database
+DEFAULT_CURRENCY = "USD"
 
 
 async def get_supabase_headers() -> dict[str, str]:
@@ -21,6 +27,7 @@ async def fetch_trip_data(trip_id: str) -> dict:
     Fetch all relevant data for a trip from Supabase.
 
     Returns dict with:
+        - base_currency: currency code that balances are calculated in
         - participants: list of participant records
         - receipts: list of receipt records
         - line_items: list of line item records
@@ -34,6 +41,17 @@ async def fetch_trip_data(trip_id: str) -> dict:
     base_url = settings.supabase_url
 
     async with httpx.AsyncClient() as client:
+        # Fetch the trip's currency. Unlike the lists below, a failure here must not
+        # be ignored: assuming a currency would give wrong balances
+        trips_resp = await client.get(
+            f"{base_url}/rest/v1/trips",
+            headers=headers,
+            params={"id": f"eq.{trip_id}", "select": "base_currency"},
+        )
+        trips_resp.raise_for_status()
+        trips = trips_resp.json()
+        base_currency = (trips[0]["base_currency"] if trips else None) or DEFAULT_CURRENCY
+
         # Fetch participants
         participants_resp = await client.get(
             f"{base_url}/rest/v1/participants",
@@ -115,6 +133,7 @@ async def fetch_trip_data(trip_id: str) -> dict:
         direct_payments = payments_resp.json() if payments_resp.status_code == 200 else []
 
         return {
+            "base_currency": base_currency,
             "participants": participants,
             "receipts": receipts,
             "line_items": line_items,
@@ -176,6 +195,60 @@ def calculate_cost_multipliers(
     return multipliers
 
 
+async def get_exchange_rates(
+    records: list[dict],
+    currency_column: str,
+    date_column: str,
+    base_currency: str,
+) -> dict[str, Decimal]:
+    """
+    Get the exchange rate to use for each receipt or direct payment.
+
+    A rate is how much of the record's currency equals 1 unit of the base
+    currency, so dividing by it converts an amount. On a USD trip, a rate of
+    18 for a peso receipt means 1 USD = 18 MXN.
+
+    A rate saved on the record was entered by a person, so it is used as is.
+    Otherwise the rate is looked up for the record's date, or for the day it
+    was added if it has no date.
+
+    Args:
+        records: Receipt or direct payment records
+        currency_column: Column with the record's currency code
+        date_column: Column with the record's date, which can be null
+        base_currency: Currency code to convert to
+
+    Returns:
+        Dict mapping record id to its rate, which is 1 for records already in
+        the base currency
+
+    Raises:
+        ValueError: If a rate is needed but cannot be found
+    """
+    rates: dict[str, Decimal] = {}
+    lookups: dict[str, tuple[str, date]] = {}
+
+    for record in records:
+        currency = record.get(currency_column) or DEFAULT_CURRENCY
+        if currency == base_currency:
+            rates[record["id"]] = Decimal("1")
+        elif record["exchange_rate"]:
+            rates[record["id"]] = Decimal(str(record["exchange_rate"]))
+        else:
+            # created_at is a timestamp, and its first 10 characters are the date
+            day = record[date_column] or record["created_at"][:10]
+            lookups[record["id"]] = (currency, date.fromisoformat(day))
+
+    # Records often share a currency and date, so look each pair up once
+    pairs = list(set(lookups.values()))
+    results = await asyncio.gather(
+        *(fetch_rate(base_currency, currency, day) for currency, day in pairs)
+    )
+    found = {pair: Decimal(str(rate)) for pair, (rate, _, _) in zip(pairs, results)}
+
+    return rates | {record_id: found[pair] for record_id, pair in lookups.items()}
+
+
 async def calculate_balances(trip_id: str) -> dict[str, float]:
     """
     Calculate the balance for each participant in a trip.
@@ -183,14 +256,20 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
     Positive balance = participant is owed money (paid more than their share)
     Negative balance = participant owes money (consumed more than they paid)
 
+    All amounts are converted to the trip's base currency.
+
     Args:
         trip_id: The trip ID
 
     Returns:
         Dict mapping participant_id to their balance
+
+    Raises:
+        ValueError: If an amount cannot be converted because no rate was found
     """
     data = await fetch_trip_data(trip_id)
 
+    base_currency = data["base_currency"]
     participants = data["participants"]
     receipts = data["receipts"]
     line_items = data["line_items"]
@@ -198,6 +277,13 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
     direct_payments = data["direct_payments"]
     receipt_payments = data["receipt_payments"]
     tax_lines = data["tax_lines"]
+
+    receipt_rates = await get_exchange_rates(
+        receipts, "receipt_currency", "receipt_date", base_currency
+    )
+    payment_rates = await get_exchange_rates(
+        direct_payments, "currency", "payment_date", base_currency
+    )
 
     # Initialize balances for all participants
     balances: dict[str, Decimal] = {p["id"]: Decimal("0") for p in participants}
@@ -224,16 +310,18 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
                 payer_id = payment.get("participant_id")
                 amount = Decimal(str(payment.get("amount", 0)))
                 if payer_id in balances:
-                    balances[payer_id] += amount
+                    balances[payer_id] += amount / receipt_rates[receipt_id]
         else:
             # Legacy fallback: single payer from receipts table
             payer_id = receipt.get("payer_participant_id")
             if payer_id and payer_id in balances:
                 total = Decimal(str(receipt.get("total", 0)))
-                balances[payer_id] += total
+                balances[payer_id] += total / receipt_rates[receipt_id]
 
-    # Item prices below include their part of the receipt's tax and tip
+    # Item prices below include their part of the receipt's tax and tip, and are
+    # converted to the base currency
     cost_multipliers = calculate_cost_multipliers(receipts, line_items, tax_lines)
+    item_factors = {rid: cost_multipliers[rid] / receipt_rates[rid] for rid in cost_multipliers}
 
     # Process item assignments: assignees owe their share
     for assignment in item_assignments:
@@ -258,7 +346,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
 
         if total_shares > 0:
             item_amount = Decimal(str(line_item.get("amount", 0)))
-            item_amount *= cost_multipliers[line_item["receipt_id"]]
+            item_amount *= item_factors[line_item["receipt_id"]]
             participant_share = (item_amount * shares) / total_shares
             balances[participant_id] -= participant_share
 
@@ -270,7 +358,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
         participant_count = Decimal(str(len(participants)))
         for item in unassigned_items:
             item_amount = Decimal(str(item.get("amount", 0)))
-            item_amount *= cost_multipliers[item["receipt_id"]]
+            item_amount *= item_factors[item["receipt_id"]]
             per_person = item_amount / participant_count
             for p in participants:
                 balances[p["id"]] -= per_person
@@ -280,6 +368,7 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
         from_id = payment.get("from_participant_id")
         to_id = payment.get("to_participant_id")
         amount = Decimal(str(payment.get("amount", 0)))
+        amount /= payment_rates[payment["id"]]
 
         if from_id in balances:
             balances[from_id] += amount  # Payer's balance increases
