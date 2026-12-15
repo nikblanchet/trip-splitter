@@ -62,25 +62,25 @@ class TestParseReceiptImage:
             assert isinstance(result, OCRResult)
 
             # Verify parsed values
-            assert result.vendor == "Test Restaurant"
-            assert result.date == "2024-01-15"
+            assert result.vendor_name == "Test Restaurant"
+            assert result.receipt_date == "2024-01-15"
             assert result.currency == "USD"
-            assert result.subtotal == 20.48
-            assert result.total == 22.12
-            assert result.tip is None
+            assert result.subtotal_cents == 2048
+            assert result.total_cents == 2212
+            assert result.tip_cents is None
 
             # Verify line items
             assert len(result.line_items) == 3
             assert isinstance(result.line_items[0], LineItemParsed)
             assert result.line_items[0].description == "Burger"
-            assert result.line_items[0].amount == 12.99
+            assert result.line_items[0].unit_price_cents == 1299
             assert result.line_items[0].category == "food"
 
             # Verify tax lines
             assert len(result.tax_lines) == 1
             assert isinstance(result.tax_lines[0], TaxLineParsed)
-            assert result.tax_lines[0].description == "Sales Tax"
-            assert result.tax_lines[0].amount == 1.64
+            assert result.tax_lines[0].tax_type == "Sales Tax"
+            assert result.tax_lines[0].amount_cents == 164
 
     @pytest.mark.asyncio
     async def test_parse_receipt_with_bytes_input(self, mock_settings, sample_ocr_response):
@@ -99,7 +99,7 @@ class TestParseReceiptImage:
             result = await parse_receipt_image(b"raw_image_bytes", "image/png")
 
             assert isinstance(result, OCRResult)
-            assert result.vendor == "Test Restaurant"
+            assert result.vendor_name == "Test Restaurant"
 
     @pytest.mark.asyncio
     async def test_parse_receipt_handles_invalid_json(self, mock_settings):
@@ -118,9 +118,9 @@ class TestParseReceiptImage:
 
             # Should return empty OCRResult on parse failure
             assert isinstance(result, OCRResult)
-            assert result.vendor is None
+            assert result.vendor_name is None
             assert result.line_items == []
-            assert result.total is None
+            assert result.total_cents is None
 
     @pytest.mark.asyncio
     async def test_parse_receipt_extracts_json_from_text(self, mock_settings):
@@ -138,8 +138,8 @@ class TestParseReceiptImage:
 
             result = await parse_receipt_image("base64_image_data", "image/jpeg")
 
-            assert result.vendor == "Coffee Shop"
-            assert result.total == 5.50
+            assert result.vendor_name == "Coffee Shop"
+            assert result.total_cents == 550
 
     @pytest.mark.asyncio
     async def test_parse_receipt_handles_api_error(self, mock_settings):
@@ -177,11 +177,11 @@ class TestParseReceiptImage:
 
             result = await parse_receipt_image("base64_image_data", "image/jpeg")
 
-            assert result.vendor == "Mystery Store"
+            assert result.vendor_name == "Mystery Store"
             assert len(result.line_items) == 1
-            assert result.date is None
+            assert result.receipt_date is None
             assert result.currency is None
-            assert result.total is None
+            assert result.total_cents is None
             assert result.tax_lines == []
 
     @pytest.mark.asyncio
@@ -208,9 +208,9 @@ class TestParseReceiptImage:
 
             result = await parse_receipt_image("base64_image_data", "image/jpeg")
 
-            assert result.vendor is None
-            assert result.date is None
-            assert result.total is None
+            assert result.vendor_name is None
+            assert result.receipt_date is None
+            assert result.total_cents is None
             assert result.line_items == []
 
     @pytest.mark.asyncio
@@ -237,8 +237,8 @@ class TestParseReceiptImage:
 
             result = await parse_receipt_image("base64_image_data", "image/jpeg")
 
-            assert result.tip == 10.00
-            assert result.total == 64.00
+            assert result.tip_cents == 1000
+            assert result.total_cents == 6400
 
     @pytest.mark.asyncio
     async def test_parse_receipt_different_currencies(self, mock_settings):
@@ -265,7 +265,7 @@ class TestParseReceiptImage:
             result = await parse_receipt_image("base64_image_data", "image/jpeg")
 
             assert result.currency == "MXN"
-            assert result.total == 174.00
+            assert result.total_cents == 17400
 
     @pytest.mark.asyncio
     async def test_parse_receipt_api_called_with_correct_params(self, mock_settings):

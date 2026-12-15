@@ -1,7 +1,8 @@
 """Tests for balance calculation logic."""
 
+import httpx
 import pytest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, MagicMock
 from app.services.settlement import calculate_balances
 
 
@@ -21,6 +22,7 @@ class TestCalculateBalances:
             "receipts": [],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -44,12 +46,13 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -75,6 +78,7 @@ class TestCalculateBalances:
             "receipts": [],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -101,17 +105,18 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
                 {"id": "li1", "receipt_id": "r1", "amount": 100.00, "description": "Dinner"},
             ],
             "item_assignments": [
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
-                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
+                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -139,8 +144,8 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 90.00,
+                    "payer_participant_id": "p1",
+                    "total": 90.00,
                 }
             ],
             "line_items": [
@@ -148,9 +153,10 @@ class TestCalculateBalances:
             ],
             "item_assignments": [
                 # Bob gets 2/3, Alice gets 1/3
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
-                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "share": 2},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
+                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 2},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -178,8 +184,8 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
@@ -188,11 +194,12 @@ class TestCalculateBalances:
             ],
             "item_assignments": [
                 # Appetizer: Alice only
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
                 # Main: Both split equally
-                {"id": "a2", "line_item_id": "li2", "participant_id": "p1", "share": 1},
-                {"id": "a3", "line_item_id": "li2", "participant_id": "p2", "share": 1},
+                {"id": "a2", "line_item_id": "li2", "participant_id": "p1", "shares": 1},
+                {"id": "a3", "line_item_id": "li2", "participant_id": "p2", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -223,14 +230,15 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 90.00,
+                    "payer_participant_id": "p1",
+                    "total": 90.00,
                 }
             ],
             "line_items": [
                 {"id": "li1", "receipt_id": "r1", "amount": 90.00, "description": "Shared meal"},
             ],
             "item_assignments": [],  # No assignments - split equally
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -260,8 +268,8 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 80.00,
+                    "payer_participant_id": "p1",
+                    "total": 80.00,
                 }
             ],
             "line_items": [
@@ -270,9 +278,10 @@ class TestCalculateBalances:
             ],
             "item_assignments": [
                 # Only Bob's steak is assigned
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p2", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
                 # Dessert (li2) is unassigned - split equally
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -301,6 +310,7 @@ class TestCalculateBalances:
             "receipts": [],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [
                 {
                     "id": "dp1",
@@ -337,6 +347,7 @@ class TestCalculateBalances:
             "receipts": [],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [
                 {
                     "id": "dp1",
@@ -410,8 +421,8 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
@@ -419,10 +430,11 @@ class TestCalculateBalances:
             ],
             "item_assignments": [
                 # Valid assignment
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
                 # Invalid: participant doesn't exist
-                {"id": "a2", "line_item_id": "li1", "participant_id": "nonexistent", "share": 1},
+                {"id": "a2", "line_item_id": "li1", "participant_id": "nonexistent", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -452,8 +464,8 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
@@ -461,6 +473,7 @@ class TestCalculateBalances:
                 {"id": "li1", "receipt_id": "r1", "amount": 100.00, "description": "Dinner"},
             ],
             "item_assignments": [],  # Unassigned - split equally
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -488,7 +501,7 @@ class TestCalculateBalances:
 
     @pytest.mark.asyncio
     async def test_receipt_with_no_payer_ignored(self):
-        """Receipt with missing paid_by_participant_id should not add credit."""
+        """Receipt with missing payer_participant_id should not add credit."""
         mock_data = {
             "participants": [
                 {"id": "p1", "trip_id": "trip1", "primary_alias": "Alice"},
@@ -497,12 +510,13 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": None,  # No payer
-                    "total_amount": 100.00,
+                    "payer_participant_id": None,  # No payer
+                    "total": 100.00,
                 }
             ],
             "line_items": [],
             "item_assignments": [],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -527,16 +541,17 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 50.00,
+                    "payer_participant_id": "p1",
+                    "total": 50.00,
                 }
             ],
             "line_items": [
                 {"id": "li1", "receipt_id": "r1", "description": "No amount"},  # Missing amount
             ],
             "item_assignments": [
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -561,18 +576,19 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
                 {"id": "li1", "receipt_id": "r1", "amount": 100.00, "description": "Item"},
             ],
             "item_assignments": [
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1},
                 # Reference to nonexistent line item
-                {"id": "a2", "line_item_id": "nonexistent", "participant_id": "p1", "share": 1},
+                {"id": "a2", "line_item_id": "nonexistent", "participant_id": "p1", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -598,14 +614,14 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 60.00,
+                    "payer_participant_id": "p1",
+                    "total": 60.00,
                 },
                 {
                     "id": "r2",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p2",
-                    "total_amount": 40.00,
+                    "payer_participant_id": "p2",
+                    "total": 40.00,
                 },
             ],
             "line_items": [
@@ -613,6 +629,7 @@ class TestCalculateBalances:
                 {"id": "li2", "receipt_id": "r2", "amount": 40.00, "description": "Drinks"},
             ],
             "item_assignments": [],  # Split equally
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -640,17 +657,18 @@ class TestCalculateBalances:
                 {
                     "id": "r1",
                     "trip_id": "trip1",
-                    "paid_by_participant_id": "p1",
-                    "total_amount": 100.00,
+                    "payer_participant_id": "p1",
+                    "total": 100.00,
                 }
             ],
             "line_items": [
                 {"id": "li1", "receipt_id": "r1", "amount": 100.00, "description": "Item"},
             ],
             "item_assignments": [
-                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "share": 0},
-                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "share": 1},
+                {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 0},
+                {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 1},
             ],
+            "receipt_payments": [],
             "direct_payments": [],
         }
 
@@ -666,3 +684,105 @@ class TestCalculateBalances:
         # Bob: paid $0, consumed $100 (1/1 of $100) -> -$100
         assert balances["p1"] == 100.0
         assert balances["p2"] == -100.0
+
+
+class TestCalculateBalancesFromDatabaseRows:
+    """Tests that run fetch_trip_data and calculate_balances together.
+
+    The tests above replace fetch_trip_data, so they cannot notice a wrong
+    column name or a missing filter. These answer its HTTP requests with rows
+    that use the column names from supabase/migrations.
+    """
+
+    @pytest.fixture
+    def supabase_tables(self):
+        """Empty tables behind a fake Supabase REST API; tests add the rows.
+
+        Like the real API, it returns soft-deleted rows unless the request
+        asks for deleted_at=is.null.
+        """
+        tables = {
+            "participants": [],
+            "receipts": [],
+            "line_items": [],
+            "item_assignments": [],
+            "receipt_payments": [],
+            "direct_payments": [],
+        }
+
+        def handle_request(request: httpx.Request) -> httpx.Response:
+            rows = tables[request.url.path.rsplit("/", 1)[-1]]
+            if request.url.params.get("deleted_at") == "is.null":
+                rows = [row for row in rows if row["deleted_at"] is None]
+            return httpx.Response(200, json=rows)
+
+        real_client = httpx.AsyncClient
+        settings = MagicMock(
+            supabase_url="https://test.supabase.co",
+            supabase_service_key="test-service-key",
+        )
+
+        with (
+            patch("app.services.settlement.get_settings", return_value=settings),
+            patch(
+                "app.services.settlement.httpx.AsyncClient",
+                lambda: real_client(transport=httpx.MockTransport(handle_request)),
+            ),
+        ):
+            yield tables
+
+    @pytest.mark.asyncio
+    async def test_uneven_split_uses_shares_column(self, supabase_tables):
+        """Regression: the column is "shares"; reading "share" made every split even."""
+        supabase_tables["participants"] = [
+            {"id": "p1", "deleted_at": None},
+            {"id": "p2", "deleted_at": None},
+        ]
+        supabase_tables["receipts"] = [
+            {"id": "r1", "payer_participant_id": None, "total": 90.00, "deleted_at": None},
+        ]
+        supabase_tables["receipt_payments"] = [
+            {"id": "rp1", "receipt_id": "r1", "participant_id": "p1", "amount": 90.00, "deleted_at": None},
+        ]
+        supabase_tables["line_items"] = [
+            {"id": "li1", "receipt_id": "r1", "amount": 90.00, "deleted_at": None},
+        ]
+        supabase_tables["item_assignments"] = [
+            {"id": "a1", "line_item_id": "li1", "participant_id": "p1", "shares": 1, "deleted_at": None},
+            {"id": "a2", "line_item_id": "li1", "participant_id": "p2", "shares": 2, "deleted_at": None},
+        ]
+
+        balances = await calculate_balances("trip1")
+
+        # p1 paid $90, consumed $30 (1/3) -> +$60
+        # p2 paid $0, consumed $60 (2/3) -> -$60
+        assert balances == {"p1": 60.0, "p2": -60.0}
+
+    @pytest.mark.asyncio
+    async def test_deleted_direct_payment_not_counted(self, supabase_tables):
+        """Regression: payments deleted on the Settlements page still changed balances."""
+        supabase_tables["participants"] = [
+            {"id": "p1", "deleted_at": None},
+            {"id": "p2", "deleted_at": None},
+        ]
+        supabase_tables["direct_payments"] = [
+            {
+                "id": "dp1",
+                "from_participant_id": "p2",
+                "to_participant_id": "p1",
+                "amount": 50.00,
+                "deleted_at": None,
+            },
+            {
+                "id": "dp2",
+                "from_participant_id": "p2",
+                "to_participant_id": "p1",
+                "amount": 20.00,
+                "deleted_at": "2026-01-28T12:00:00+00:00",
+            },
+        ]
+
+        balances = await calculate_balances("trip1")
+
+        # Only the $50 payment that was not deleted counts
+        assert balances == {"p1": -50.0, "p2": 50.0}

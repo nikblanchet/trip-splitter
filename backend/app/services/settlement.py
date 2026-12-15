@@ -88,11 +88,15 @@ async def fetch_trip_data(trip_id: str) -> dict:
             )
             receipt_payments = receipt_payments_resp.json() if receipt_payments_resp.status_code == 200 else []
 
-        # Fetch direct payments for this trip
+        # Fetch direct payments for this trip, skipping ones the user deleted
         payments_resp = await client.get(
             f"{base_url}/rest/v1/direct_payments",
             headers=headers,
-            params={"trip_id": f"eq.{trip_id}", "select": "*"},
+            params={
+                "trip_id": f"eq.{trip_id}",
+                "deleted_at": "is.null",
+                "select": "*",
+            },
         )
         direct_payments = payments_resp.json() if payments_resp.status_code == 200 else []
 
@@ -165,7 +169,8 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
     for assignment in item_assignments:
         participant_id = assignment.get("participant_id")
         line_item_id = assignment.get("line_item_id")
-        share = Decimal(str(assignment.get("share", 1)))
+        # Index directly: a default would hide a wrong column name as an even split
+        shares = Decimal(str(assignment["shares"]))
 
         if participant_id not in balances:
             continue
@@ -176,14 +181,14 @@ async def calculate_balances(trip_id: str) -> dict[str, float]:
 
         # Get total shares for this line item
         total_shares = sum(
-            Decimal(str(a.get("share", 1)))
+            Decimal(str(a["shares"]))
             for a in item_assignments
             if a.get("line_item_id") == line_item_id
         )
 
         if total_shares > 0:
             item_amount = Decimal(str(line_item.get("amount", 0)))
-            participant_share = (item_amount * share) / total_shares
+            participant_share = (item_amount * shares) / total_shares
             balances[participant_id] -= participant_share
 
     # Handle line items with no assignments (split equally among all)
